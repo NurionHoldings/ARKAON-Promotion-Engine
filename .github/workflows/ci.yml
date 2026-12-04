@@ -1,0 +1,20 @@
+name: safety-tests
+
+on:
+  push:
+    branches: [feat/**]
+  pull_request:
+
+jobs:
+  offline-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e '.[test]'
+      - run: python -m pytest -q
+      - name: Ensure no external HTTP integrations
+        run: |
+          if grep -REn 'requests\.|httpx\.|urllib\.request|aiohttp\.|import stripe|import toss|import iamport' promotion_engine; then exit 1; fi
