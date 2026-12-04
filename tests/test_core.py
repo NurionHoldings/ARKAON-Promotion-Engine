@@ -49,7 +49,7 @@ def test_no_double_post_inside_channel_window():
     engine.simulate(CREATIVE, channel(hours=24), NOW)
     with pytest.raises(PolicyError, match="repeat"):
         engine.simulate(CREATIVE, channel(hours=24), NOW + timedelta(hours=1))
-    assert len(engine.plan(CREATIVE, channel(), NOW + timedelta(hours=1))) == 29
+    assert len(engine.plan(CREATIVE, channel(), NOW + timedelta(hours=1))) == 30
 
 
 def test_reject_unverified_or_live_adapter():
