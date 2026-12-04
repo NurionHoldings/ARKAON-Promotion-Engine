@@ -39,6 +39,7 @@ def package(tmp_path, *, text="외투", confirmed=True, approved=False, budget=0
         "budget_krw": budget,
         "operator_approved": approved,
         "product_confirmed": confirmed,
+        "quality": {"passed": True, "hangul": True, "damage": False},
         "facts": {"product": text, "texts": [text], "prices": [], "discount": None, "contact": None, "link": None, "price_text": None},
         "objects": [{"type": "text", "text": text}],
         "files": [{"channel_id": channel_id, "sha256": digest, "png_base64": base64.b64encode(raw).decode()} for channel_id in channel_ids],

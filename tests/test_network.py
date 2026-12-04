@@ -25,6 +25,7 @@ def _payload(digest, **extra):
         "height_px": 180,
         "sort_order": 1,
         "scope": "의류",
+        "quality": {"passed": True, "hangul": True, "damage": False},
     }
     body.update(extra)
     return body

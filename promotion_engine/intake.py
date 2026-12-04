@@ -69,6 +69,11 @@ class PromoStore:
             self.db.save_campaign(row)
 
 
+def _quality_ok(payload: dict) -> bool:
+    quality = payload.get("quality") if isinstance(payload.get("quality"), dict) else {}
+    return quality.get("passed") is True and quality.get("hangul") is True and not quality.get("damage")
+
+
 def _markers(payload: dict) -> list[str]:
     texts = list(payload.get("facts", {}).get("texts") or [])
     for item in payload.get("objects") or []:
@@ -148,7 +153,8 @@ class PromoDesk:
             return _public(existing)
         markers = _markers(payload)
         product = str((payload.get("facts") or {}).get("product") or "").strip()
-        confirmed = bool(payload.get("product_confirmed")) and bool(product) and _facts_consistent(payload) and not markers
+        quality_ok = _quality_ok(payload)
+        confirmed = bool(payload.get("product_confirmed")) and bool(product) and _facts_consistent(payload) and not markers and quality_ok
         campaign_id = sha256(f"{fingerprint}:{now.isoformat()}".encode()).hexdigest()[:24]
         folder = self.store.root / "files" / business_id / campaign_id
         folder.mkdir(parents=True, exist_ok=True)
@@ -157,7 +163,7 @@ class PromoDesk:
             path = folder / f"{item['channel_id']}.png"
             path.write_bytes(item["raw"])
             stored.append({"channel_id": item["channel_id"], "sha256": item["sha256"], "stored": True})
-        status = "ACCEPTED_MOCK" if confirmed else ("HELD_TEST_COPY" if markers else "HELD_UNCONFIRMED")
+        status = "ACCEPTED_MOCK" if confirmed else ("HELD_TEST_COPY" if markers else ("HELD_QUALITY" if not quality_ok else "HELD_UNCONFIRMED"))
         results = []
         if self.engine.stopped or self.store.db.emergency():
             status = "STOPPED"

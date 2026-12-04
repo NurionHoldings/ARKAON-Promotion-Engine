@@ -253,6 +253,9 @@ class PromoNetwork:
             raise PublishingError("emergency stop")
         if not payload.get("operator_approved"):
             raise PolicyError("operator approval required")
+        quality = payload.get("quality") if isinstance(payload.get("quality"), dict) else {}
+        if quality.get("passed") is not True or quality.get("hangul") is not True or quality.get("damage"):
+            raise PolicyError("quality approval required")
         site = self._site(site_id)
         if site["status"] != "active":
             raise PolicyError("site is not accepting posts")
