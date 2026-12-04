@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 from promotion_engine.core import PolicyError, PublishingError  # noqa: E402
 from promotion_engine.finder import PromotionFinder  # noqa: E402
 from promotion_engine.intake import PromoDesk  # noqa: E402
+from promotion_engine.lab_guard import assert_lab  # noqa: E402
 from promotion_engine.network import PromoNetwork  # noqa: E402
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("ARKAON_PROMO_PORT") or 4184)
@@ -24,6 +25,8 @@ ALLOWED_ORIGIN = "http://127.0.0.1:4173"
 TOKEN_PATH = STATE / "promo-token.txt"
 MAX_BODY = 48_000_000
 TOKEN = ""
+if os.environ.get("ARKAON_PROMO_LAB") == "1":
+    assert_lab(PORT, STATE, ROOT / "state")
 DESK = PromoDesk(STATE / "promo-desk")
 FINDER = PromotionFinder(DESK.store.db)
 NETWORK = PromoNetwork(DESK.store.db)
@@ -38,7 +41,8 @@ def authorize(origin: str | None, token: str | None, client_host: str, path: str
     if not origin and client_host != "127.0.0.1":
         return "origin"
     public_read = path in {"/finder", "/finder/report"} or path.startswith("/replicas") or path.startswith("/module") or path.startswith("/network/sites") or path.startswith("/network/media") or path == "/network/report"
-    if public_read and client_host == "127.0.0.1":
+    lab_post = os.environ.get("ARKAON_PROMO_LAB") == "1" and path == "/network/items"
+    if (public_read or lab_post) and client_host == "127.0.0.1":
         return None
     if not token or token != TOKEN:
         return "token"
@@ -322,6 +326,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     global TOKEN
     if os.environ.get("ARKAON_PROMO_LAB") == "1":
+        assert_lab(PORT, STATE, ROOT / "state")
         NETWORK.seed_lab()
     TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
     TOKEN = secrets.token_hex(16)

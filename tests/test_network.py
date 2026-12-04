@@ -34,8 +34,8 @@ def _payload(digest, **extra):
 def test_precise_survey_is_not_acquisition(tmp_path):
     report = PromoNetwork(PromoDatabase(tmp_path)).report()
     assert report["precise_target"] == PRECISE_TARGET == 20
-    assert report["surveyed"] == 19
-    assert report["policy_checked"] == 18
+    assert report["surveyed"] == 20
+    assert report["policy_checked"] == 19
     assert report["postable"] == 0
     assert report["acquired"] == 0
     assert report["goal"] == 500
@@ -46,6 +46,8 @@ def test_precise_survey_is_not_acquisition(tmp_path):
     modes = {row["venue_id"]: row["support_mode"] for row in report["venues"]}
     assert modes["kakao-channel"] == "blocked"
     assert modes["naver-smartplace"] == "hold"
+    assert modes["line-official"] == "manual"
+    assert all(row["postable"] is False for row in report["venues"])
     assert all(row["policy_url"].startswith("https://") for row in report["venues"])
     assert all(row["policy_checked_at"] for row in report["venues"] if row["policy_checked"])
 

@@ -202,6 +202,14 @@ PRECISE_SURVEY = (
         official_page="https://developers.band.us/develop/guide/api",
         note="2026-12-04에 공식 오픈 API 안내를 확인했다. 앱 등록과 접근 권한이 필요하다. 우리 앱 등록은 없어 자동 게시하지 않는다.",
     ),
+    _venue(
+        venue_id="line-official",
+        name="LINE 공식 계정",
+        official_interface=True,
+        policy_url="https://developers.line.biz/en/docs/messaging-api/overview/",
+        official_page="https://developers.line.biz/en/docs/messaging-api/overview/",
+        note="2026-12-04에 Messaging API 개요를 확인했다. 공식 계정과 채널이 필요하다. 우리 계정은 없다. 무료 한도와 국가별 유료 플랜이 있다고 적혀 있으나 원화 가격은 이 페이지에서 확인하지 않았다. 메시지를 보내지 않는다.",
+    ),
 )
 NOT_SURVEYED = (
     {"name": "X", "reason": "docs.x.com 공식 본문을 이번 조사에서 받지 못했다."},
