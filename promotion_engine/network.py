@@ -264,11 +264,18 @@ class PromoNetwork:
             raise PolicyError("title, text, and https link required")
         if not image.startswith(b"\x89PNG"):
             raise PolicyError("png required")
+        if now.utcoffset() is None:
+            raise PolicyError("timezone-aware timestamp required")
+        declared = str(payload.get("creative_sha") or "")
+        if len(declared) != 64 or any(char not in "0123456789abcdefABCDEF" for char in declared):
+            raise PolicyError("file hash mismatch")
         digest = sha256(image).hexdigest()
-        if digest != str(payload.get("creative_sha") or ""):
+        if digest != declared.lower():
             raise PolicyError("file hash mismatch")
         starts = datetime.fromisoformat(str(payload.get("starts_at") or now.isoformat()))
         ends = datetime.fromisoformat(str(payload["ends_at"]))
+        if starts.utcoffset() is None or ends.utcoffset() is None:
+            raise PolicyError("timezone-aware timestamp required")
         if ends <= starts:
             raise PolicyError("posting period required")
         position = str(payload.get("position") or "middle")

@@ -255,8 +255,11 @@ class PromotionFinder:
     ) -> dict:
         if self.db.emergency():
             raise PublishingError("emergency stop")
-        if len(creative_sha) != 64 or not title.strip() or not text.strip():
+        if len(creative_sha) != 64 or any(char not in "0123456789abcdefABCDEF" for char in creative_sha) or not title.strip() or not text.strip():
             raise PolicyError("creative, title, and text required")
+        creative_sha = creative_sha.lower()
+        if now.utcoffset() is None:
+            raise PolicyError("timezone-aware timestamp required")
         venue = self.db.candidate(candidate_id)
         disposition = classify_venue(venue, now)
         self._permit(venue, disposition)
