@@ -143,14 +143,18 @@ class Engine:
     payment: PaymentSimulator = field(default_factory=PaymentSimulator)
     publisher: MockPublisher = field(default_factory=MockPublisher)
     hold: bool = True
+    stopped: bool = False
     records: list[dict] = field(default_factory=list)
     previous_post: dict[tuple[str, str], datetime] = field(default_factory=dict)
+
+    def emergency_stop(self) -> None:
+        self.stopped = True
 
     def plan(self, creative: Creative, channel: Channel, now: datetime, *, duration_days: int = 30) -> list[datetime]:
         creative.validate()
         channel.validate()
-        if not (1 <= duration_days <= 30):
-            raise PolicyError("simulation duration must be 1-30 days")
+        if duration_days not in {7, 30, 90}:
+            raise PolicyError("simulation duration must be 7, 30, or 90 days")
         if now.tzinfo is None:
             raise PolicyError("timezone-aware timestamps required")
         current = now
@@ -168,6 +172,8 @@ class Engine:
 
     def simulate(self, creative: Creative, channel: Channel, now: datetime, *,
                  operator_approved: bool = False, idempotency_key: str | None = None) -> Mapping[str, str | int]:
+        if self.stopped:
+            raise PublishingError("emergency stop")
         if not self.hold:
             raise PublishingError("production mode unsupported; PRODUCT_IMPLEMENT_HOLD cannot be lifted here")
         creative.validate()
