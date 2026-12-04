@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import sys
 from datetime import datetime, timezone
@@ -10,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
+STATE = Path(os.environ.get("ARKAON_PROMO_STATE") or ROOT / "state")
 sys.path.insert(0, str(ROOT))
 
 from promotion_engine.core import PolicyError, PublishingError  # noqa: E402
@@ -17,12 +19,12 @@ from promotion_engine.finder import PromotionFinder  # noqa: E402
 from promotion_engine.intake import PromoDesk  # noqa: E402
 from promotion_engine.network import PromoNetwork  # noqa: E402
 HOST = "127.0.0.1"
-PORT = 4184
+PORT = int(os.environ.get("ARKAON_PROMO_PORT") or 4184)
 ALLOWED_ORIGIN = "http://127.0.0.1:4173"
-TOKEN_PATH = ROOT / "state" / "promo-token.txt"
+TOKEN_PATH = STATE / "promo-token.txt"
 MAX_BODY = 48_000_000
 TOKEN = ""
-DESK = PromoDesk(ROOT / "state" / "promo-desk")
+DESK = PromoDesk(STATE / "promo-desk")
 FINDER = PromotionFinder(DESK.store.db)
 NETWORK = PromoNetwork(DESK.store.db)
 
@@ -98,6 +100,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/replicas/affiliate":
             self._file("text/html; charset=utf-8", ROOT / "homepage_module" / "affiliate.html")
             return
+        if path == "/replicas/lab":
+            self._file("text/html; charset=utf-8", ROOT / "homepage_module" / "lab.html")
+            return
+        if path == "/module/NanumGothic.ttf":
+            self._file("font/ttf", ROOT / "homepage_module" / "NanumGothic.ttf")
+            return
         if path == "/module/promo-slot.css":
             self._file("text/css; charset=utf-8", ROOT / "homepage_module" / "promo-slot.css")
             return
@@ -136,6 +144,10 @@ class Handler(BaseHTTPRequestHandler):
         business = self.headers.get("X-Arkaon-Business") or payload.get("business_id")
         if path == "/network/items":
             self._network_deliver(str(business or ""), payload)
+            return
+        if path == "/network/emergency" and os.environ.get("ARKAON_PROMO_LAB") == "1":
+            NETWORK.db.set_emergency(True)
+            self._send(200, {"emergency_stop": True, "production": False})
             return
         if path == "/network/manual":
             self._network_manual(str(business or ""), payload)
@@ -309,6 +321,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     global TOKEN
+    if os.environ.get("ARKAON_PROMO_LAB") == "1":
+        NETWORK.seed_lab()
     TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
     TOKEN = secrets.token_hex(16)
     TOKEN_PATH.write_text(TOKEN, encoding="utf-8")

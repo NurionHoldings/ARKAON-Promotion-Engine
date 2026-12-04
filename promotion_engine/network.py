@@ -300,7 +300,7 @@ class PromoNetwork:
                     raise PolicyError("duplicate post")
                 if active:
                     latest = max(row["published_at"] for row in active)
-                    if now < datetime.fromisoformat(latest) + timedelta(hours=site["interval_hours"]):
+                    if now < datetime.fromisoformat(latest) + self._interval(site):
                         raise PolicyError("replacement interval has not elapsed")
                     conn.execute("UPDATE network_items SET status='replaced' WHERE site_id=? AND status='live'", (site_id,))
                 status = "scheduled" if starts > now else "live"
@@ -427,6 +427,25 @@ class PromoNetwork:
         stored = self._packet(business_id, packet_id)
         stored["external_post"] = False
         return stored
+
+    def seed_lab(self) -> None:
+        """A separate test channel. It does not change the 24-hour replicas."""
+        body = json.dumps({"name": "시험 채널", "replica": True, "interval_seconds": 3, "production": False}, ensure_ascii=False)
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO network_sites(site_id, owner_business_id, site_kind, status, interval_hours, allowed_scope, body) "
+                "VALUES ('replica-lab', 'dapanda', 'own', 'active', 24, '시험', ?)",
+                (body,),
+            )
+
+    def _interval(self, site: dict) -> timedelta:
+        try:
+            body = json.loads(site.get("body") or "{}")
+        except json.JSONDecodeError:
+            body = {}
+        if "interval_seconds" in body:
+            return timedelta(seconds=int(body["interval_seconds"]))
+        return timedelta(hours=int(site["interval_hours"]))
 
     def _site(self, site_id: str) -> dict:
         with self.db.connect() as conn:

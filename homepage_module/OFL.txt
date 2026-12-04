@@ -1,0 +1,9 @@
+Nanum Gothic
+Copyright (c) 2010 NHN Corporation, https://hangeul.naver.com/font
+
+This font is licensed under the SIL Open Font License, Version 1.1.
+It may be used and redistributed, including in a commercial product.
+It may not be sold by itself. The reserved font name is Nanum and 나눔.
+
+Malgun Gothic is a Windows system font and is not included here because it may not be redistributed.
+Noto Sans KR is also licensed under the SIL Open Font License, Version 1.1, and is installed on the company PC. The files rendered for the Linux test use this Nanum Gothic file so both environments read the same bytes.
