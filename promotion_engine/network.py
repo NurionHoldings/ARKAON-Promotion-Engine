@@ -194,10 +194,17 @@ PRECISE_SURVEY = (
         official_page="https://help.naver.com/service/30026/category/5928?lang=ko",
         note="사업주 고객센터에 새소식·공지 항목이 있다. 이번에 받은 화면에서는 게시 기간과 비용을 확인하지 못해 보류한다.",
     ),
+    _venue(
+        venue_id="naver-band",
+        name="네이버 밴드",
+        official_interface=True,
+        policy_url="https://developers.band.us/develop/guide/api",
+        official_page="https://developers.band.us/develop/guide/api",
+        note="2026-12-04에 공식 오픈 API 안내를 확인했다. 앱 등록과 접근 권한이 필요하다. 우리 앱 등록은 없어 자동 게시하지 않는다.",
+    ),
 )
 NOT_SURVEYED = (
-    {"name": "X", "reason": "docs.x.com 공식 본문을 이번 조사에서 확인하지 못했다."},
-    {"name": "네이버 밴드", "reason": "공식 게시 정책 본문을 이번 조사에서 확인하지 못했다."},
+    {"name": "X", "reason": "docs.x.com 공식 본문을 이번 조사에서 받지 못했다."},
 )
 
 
@@ -239,6 +246,8 @@ class PromoNetwork:
             "postable": 0,
             "acquired": 0,
             "goal": 500,
+            "next_stage_target": 100,
+            "next_stage_started": False,
             "own_replicas": 1,
             "affiliate_replicas": 1,
             "live_sites": 0,
