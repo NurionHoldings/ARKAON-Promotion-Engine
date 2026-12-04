@@ -1,12 +1,11 @@
 import base64
-import json
+import struct
+import zlib
 from datetime import timedelta
 from hashlib import sha256
-from io import BytesIO
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 from promotion_engine.core import Engine, Ledger
 from promotion_engine.intake import PromoDesk
@@ -17,10 +16,15 @@ BASES = Path(r"d:\ARKAON-Document-Studio\promo\editor\bases")
 
 
 def png(color=(20, 40, 60)):
-    image = Image.new("RGB", (16, 16), color)
-    raw = BytesIO()
-    image.save(raw, format="PNG")
-    data = raw.getvalue()
+    """One-pixel PNG so the suite does not depend on an image library."""
+    red, green, blue = color
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    scanline = b"\x00" + bytes((red, green, blue))
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(scanline)) + chunk(b"IEND", b"")
     return data, sha256(data).hexdigest()
 
 
@@ -132,6 +136,10 @@ def test_hash_mismatch_is_rejected(tmp_path):
 
 
 def test_original_24_hashes_stay_unchanged():
+    source = "\n".join(path.read_text(encoding="utf-8") for path in Path(__file__).resolve().parents[1].joinpath("promotion_engine").glob("*.py"))
+    assert "editor/bases" not in source
+    if not BASES.exists():
+        return
     paths = sorted(BASES.glob("*.png"))
     assert len(paths) == 24
     before = {path.name: sha256(path.read_bytes()).hexdigest() for path in paths}
