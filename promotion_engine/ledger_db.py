@@ -145,6 +145,56 @@ class PromoDatabase:
                     expires_at TEXT NOT NULL,
                     repeat_hours INTEGER NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS network_sites (
+                    site_id TEXT PRIMARY KEY,
+                    owner_business_id TEXT NOT NULL,
+                    site_kind TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    interval_hours INTEGER NOT NULL,
+                    allowed_scope TEXT NOT NULL,
+                    body TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS network_grants (
+                    grant_id TEXT PRIMARY KEY,
+                    site_id TEXT NOT NULL,
+                    source_business_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    allowed_scope TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS network_items (
+                    item_id TEXT PRIMARY KEY,
+                    site_id TEXT NOT NULL,
+                    business_id TEXT NOT NULL,
+                    creative_sha TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    copy_text TEXT NOT NULL,
+                    link_url TEXT NOT NULL,
+                    position TEXT NOT NULL,
+                    width_px INTEGER NOT NULL,
+                    height_px INTEGER NOT NULL,
+                    sort_order INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    starts_at TEXT NOT NULL,
+                    ends_at TEXT NOT NULL,
+                    published_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS venue_surveys (
+                    venue_id TEXT PRIMARY KEY,
+                    body TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS manual_packets (
+                    packet_id TEXT PRIMARY KEY,
+                    business_id TEXT NOT NULL,
+                    venue_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    copy_text TEXT NOT NULL,
+                    creative_sha TEXT NOT NULL,
+                    official_url TEXT NOT NULL,
+                    result_url TEXT,
+                    expires_at TEXT NOT NULL,
+                    next_repost_at TEXT,
+                    status TEXT NOT NULL
+                );
                 """
             )
             conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('emergency_stop', '0')")

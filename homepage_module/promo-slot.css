@@ -1,0 +1,15 @@
+[data-arkaon-promo] {
+  box-sizing: border-box;
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #d9d0c3;
+  background: #fffdf8;
+  color: #1d1a16;
+  font: 15px/1.45 "Malgun Gothic", sans-serif;
+}
+[data-arkaon-promo] * { box-sizing: border-box; }
+[data-arkaon-promo] article { margin: 0; }
+[data-arkaon-promo] img { display: block; max-width: 100%; height: auto; }
+[data-arkaon-promo] a { color: #6d3b12; }

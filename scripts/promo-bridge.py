@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from promotion_engine.core import PolicyError, PublishingError  # noqa: E402
 from promotion_engine.finder import PromotionFinder  # noqa: E402
 from promotion_engine.intake import PromoDesk  # noqa: E402
+from promotion_engine.network import PromoNetwork  # noqa: E402
 HOST = "127.0.0.1"
 PORT = 4184
 ALLOWED_ORIGIN = "http://127.0.0.1:4173"
@@ -23,17 +24,19 @@ MAX_BODY = 48_000_000
 TOKEN = ""
 DESK = PromoDesk(ROOT / "state" / "promo-desk")
 FINDER = PromotionFinder(DESK.store.db)
+NETWORK = PromoNetwork(DESK.store.db)
 
 
 def authorize(origin: str | None, token: str | None, client_host: str, path: str = "") -> str | None:
     allowed = {ALLOWED_ORIGIN}
-    if path.startswith("/finder"):
+    if path.startswith("/finder") or path.startswith("/replicas") or path.startswith("/module") or path.startswith("/network"):
         allowed.add(f"http://{HOST}:{PORT}")
     if origin and origin not in allowed:
         return "origin"
     if not origin and client_host != "127.0.0.1":
         return "origin"
-    if path in {"/finder", "/finder/report"} and client_host == "127.0.0.1":
+    public_read = path in {"/finder", "/finder/report"} or path.startswith("/replicas") or path.startswith("/module") or path.startswith("/network/sites") or path.startswith("/network/media") or path == "/network/report"
+    if public_read and client_host == "127.0.0.1":
         return None
     if not token or token != TOKEN:
         return "token"
@@ -86,7 +89,28 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/finder/report":
             self._send(200, FINDER.report())
             return
+        if path == "/network/report":
+            self._send(200, NETWORK.report())
+            return
+        if path == "/replicas/own":
+            self._file("text/html; charset=utf-8", ROOT / "homepage_module" / "own.html")
+            return
+        if path == "/replicas/affiliate":
+            self._file("text/html; charset=utf-8", ROOT / "homepage_module" / "affiliate.html")
+            return
+        if path == "/module/promo-slot.css":
+            self._file("text/css; charset=utf-8", ROOT / "homepage_module" / "promo-slot.css")
+            return
+        if path == "/module/promo-slot.js":
+            self._file("text/javascript; charset=utf-8", ROOT / "homepage_module" / "promo-slot.js")
+            return
         parts = [item for item in path.split("/") if item]
+        if len(parts) == 4 and parts[:2] == ["network", "sites"] and parts[3] == "feed":
+            self._send(200, NETWORK.feed(parts[2], datetime.now(timezone.utc)))
+            return
+        if len(parts) == 3 and parts[:2] == ["network", "media"]:
+            self._media(parts[2])
+            return
         if len(parts) == 3 and parts[0] == "finder" and parts[1] == "posts":
             self._post_lookup(parts[2])
             return
@@ -110,6 +134,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": "invalid json"})
             return
         business = self.headers.get("X-Arkaon-Business") or payload.get("business_id")
+        if path == "/network/items":
+            self._network_deliver(str(business or ""), payload)
+            return
+        if path == "/network/manual":
+            self._network_manual(str(business or ""), payload)
+            return
+        parts = [item for item in path.split("/") if item]
+        if len(parts) == 4 and parts[:2] == ["network", "manual"] and parts[3] == "result":
+            self._network_result(str(business or ""), parts[2], payload)
+            return
+        if len(parts) == 4 and parts[:2] == ["network", "sites"] and parts[3] == "terminate":
+            self._network_terminate(str(business or ""), parts[2])
+            return
         if path == "/finder/candidates":
             self._finder_register(payload)
             return
@@ -199,6 +236,63 @@ class Handler(BaseHTTPRequestHandler):
             self._send(403, {"error": "business isolation"})
         except PolicyError as error:
             self._send(404, {"error": str(error)})
+
+    def _network_deliver(self, business: str, payload: dict) -> None:
+        import base64
+        try:
+            image = base64.b64decode(str(payload.get("png_base64") or ""), validate=True)
+            body = NETWORK.deliver(business, str(payload.get("site_id") or ""), payload, image, datetime.now(timezone.utc))
+        except (PolicyError, PublishingError, ValueError, PermissionError) as error:
+            status = 403 if isinstance(error, PermissionError) else 400
+            self._send(status, {"error": str(error), "posting_approved": False})
+            return
+        self._send(200, body)
+
+    def _network_manual(self, business: str, payload: dict) -> None:
+        try:
+            body = NETWORK.prepare_manual(business, str(payload.get("venue_id") or ""), payload, datetime.now(timezone.utc))
+        except (PolicyError, PublishingError, ValueError, PermissionError) as error:
+            status = 403 if isinstance(error, PermissionError) else 400
+            self._send(status, {"error": str(error)})
+            return
+        self._send(200, body)
+
+    def _network_result(self, business: str, packet_id: str, payload: dict) -> None:
+        try:
+            body = NETWORK.record_manual_result(business, packet_id, str(payload.get("result_url") or ""), datetime.now(timezone.utc))
+        except (PolicyError, PublishingError, ValueError, PermissionError) as error:
+            status = 403 if isinstance(error, PermissionError) else 400
+            self._send(status, {"error": str(error)})
+            return
+        self._send(200, body)
+
+    def _network_terminate(self, business: str, site_id: str) -> None:
+        try:
+            body = NETWORK.terminate(business, site_id)
+        except (PolicyError, PermissionError) as error:
+            status = 403 if isinstance(error, PermissionError) else 400
+            self._send(status, {"error": str(error)})
+            return
+        self._send(200, body)
+
+    def _media(self, item_id: str) -> None:
+        try:
+            data = NETWORK.media(item_id)
+        except PolicyError as error:
+            self._send(404, {"error": str(error)})
+            return
+        self._bytes("image/png", data)
+
+    def _file(self, content_type: str, path: Path) -> None:
+        self._bytes(content_type, path.read_bytes())
+
+    def _bytes(self, content_type: str, data: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _html(self) -> None:
         page = (ROOT / "finder" / "index.html").read_bytes()
