@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 from promotion_engine.core import PolicyError
@@ -21,22 +22,42 @@ SURVEY_TARGETS = {
 }
 
 
-def classify_venue(row: dict) -> str:
-    """Unconfirmed policy stays on hold and is never an automatic destination."""
+def classify_venue(row: dict, now: datetime | None = None) -> str:
+    """Automatic posting needs an official interface, account permission, and a current policy."""
+    if row.get("posting_forbidden"):
+        return "forbidden"
+    expires = str(row.get("policy_expires_at") or "")
+    if expires and now is not None and expires <= now.isoformat():
+        return "hold"
     if not row.get("policy_confirmed") or not str(row.get("policy_url") or "").startswith("https://"):
         return "hold"
     if not row.get("policy_source") or not row.get("policy_checked_at"):
         return "hold"
+    account = bool(row.get("account_permission")) and bool(row.get("permission_verified")) and bool(row.get("ads_allowed"))
+    official = account and bool(row.get("official_interface")) and row.get("method") in {"official_api", "direct"}
     fee = row.get("fee_type")
-    if fee == "free" and row.get("permission_verified") and row.get("ads_allowed"):
-        return "free_auto" if row.get("method") == "mock" else "free_manual"
     if fee == "free":
-        return "free_manual"
-    if fee == "paid" and row.get("permission_verified") and row.get("ads_allowed"):
-        return "paid_auto" if row.get("method") == "mock" else "paid_manual"
+        return "free_auto" if official else ("free_manual" if account else "hold")
     if fee == "paid":
-        return "paid_manual"
+        return "paid_auto" if official and row.get("method") == "official_api" else ("paid_manual" if account else "hold")
     return "hold"
+
+
+def candidate_identity(row: dict) -> str:
+    return "|".join(
+        [
+            str(row.get("record_kind") or "survey"),
+            str(row.get("kind") or ""),
+            str(row.get("region") or ""),
+            str(row.get("name") or row.get("candidate_id") or ""),
+        ]
+    ).casefold()
+
+
+def candidate_address_key(row: dict) -> str:
+    if row.get("record_kind") != "survey":
+        return ""
+    return str(row.get("policy_url") or "").strip().lower().rstrip("/")
 
 
 class PromoDatabase:
@@ -98,6 +119,31 @@ class PromoDatabase:
                     business_id TEXT,
                     action TEXT NOT NULL,
                     detail TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS candidates (
+                    candidate_id TEXT PRIMARY KEY,
+                    identity_key TEXT NOT NULL UNIQUE,
+                    address_key TEXT,
+                    body TEXT NOT NULL,
+                    disposition TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS candidates_address
+                    ON candidates(address_key) WHERE address_key IS NOT NULL AND address_key != '';
+                CREATE TABLE IF NOT EXISTS board_posts (
+                    post_id TEXT PRIMARY KEY,
+                    business_id TEXT NOT NULL,
+                    candidate_id TEXT NOT NULL,
+                    creative_sha TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    copy_text TEXT NOT NULL,
+                    fee_type TEXT NOT NULL,
+                    price_krw INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    payment_key TEXT,
+                    payment_receipt TEXT,
+                    published_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    repeat_hours INTEGER NOT NULL
                 );
                 """
             )
@@ -332,6 +378,122 @@ class PromoDatabase:
         with self.connect() as conn:
             updated = conn.execute("UPDATE schedules SET status='cancelled' WHERE status='scheduled'")
             return updated.rowcount
+
+    def insert_candidate(self, row: dict, *, ignore: bool = False) -> dict:
+        body = dict(row)
+        body["disposition"] = classify_venue(body)
+        identity = candidate_identity(body)
+        address = candidate_address_key(body)
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                existing = conn.execute(
+                    "SELECT body FROM candidates WHERE candidate_id=? OR identity_key=? OR (? != '' AND address_key=?)",
+                    (body["candidate_id"], identity, address, address),
+                ).fetchone()
+                if existing is not None:
+                    if ignore:
+                        conn.execute("ROLLBACK")
+                        return json.loads(existing["body"])
+                    raise PolicyError("duplicate venue")
+                conn.execute(
+                    "INSERT INTO candidates(candidate_id, identity_key, address_key, body, disposition) VALUES (?, ?, ?, ?, ?)",
+                    (body["candidate_id"], identity, address, json.dumps(body, ensure_ascii=False), body["disposition"]),
+                )
+                conn.execute("COMMIT")
+            except PolicyError:
+                conn.execute("ROLLBACK")
+                raise
+            except sqlite3.IntegrityError as error:
+                conn.execute("ROLLBACK")
+                if ignore:
+                    return self.candidate(body["candidate_id"])
+                raise PolicyError("duplicate venue") from error
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return body
+
+    def candidates(self, record_kind: str | None = None) -> list[dict]:
+        with self.connect() as conn:
+            rows = conn.execute("SELECT body FROM candidates ORDER BY candidate_id").fetchall()
+        found = [json.loads(row["body"]) for row in rows]
+        if record_kind is None:
+            return found
+        return [row for row in found if row.get("record_kind") == record_kind]
+
+    def candidate(self, candidate_id: str) -> dict:
+        with self.connect() as conn:
+            row = conn.execute("SELECT body FROM candidates WHERE candidate_id=?", (candidate_id,)).fetchone()
+        if row is None:
+            raise PolicyError("venue not found")
+        return json.loads(row["body"])
+
+    def update_candidate(self, candidate_id: str, changes: dict, now: datetime | None = None) -> dict:
+        body = self.candidate(candidate_id)
+        body.update(changes)
+        body["candidate_id"] = candidate_id
+        body["disposition"] = classify_venue(body, now)
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE candidates SET body=?, disposition=? WHERE candidate_id=?",
+                (json.dumps(body, ensure_ascii=False), body["disposition"], candidate_id),
+            )
+        return body
+
+    def active_post(self, business_id: str, candidate_id: str) -> dict | None:
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM board_posts WHERE business_id=? AND candidate_id=? AND status='active'",
+                (business_id, candidate_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def insert_post(self, row: dict) -> None:
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                active = conn.execute(
+                    "SELECT post_id FROM board_posts WHERE business_id=? AND candidate_id=? AND status='active'",
+                    (row["business_id"], row["candidate_id"]),
+                ).fetchone()
+                if active is not None:
+                    raise PolicyError("duplicate or early repost")
+                conn.execute(
+                    "INSERT INTO board_posts(post_id, business_id, candidate_id, creative_sha, title, copy_text, fee_type, price_krw, status, payment_key, payment_receipt, published_at, expires_at, repeat_hours) "
+                    "VALUES (:post_id, :business_id, :candidate_id, :creative_sha, :title, :copy_text, :fee_type, :price_krw, :status, :payment_key, :payment_receipt, :published_at, :expires_at, :repeat_hours)",
+                    row,
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+
+    def post(self, post_id: str) -> dict:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM board_posts WHERE post_id=?", (post_id,)).fetchone()
+        if row is None:
+            raise PolicyError("post not found")
+        return dict(row)
+
+    def set_post_status(self, post_id: str, status: str, payment_receipt: str | None = None) -> dict:
+        with self.connect() as conn:
+            if payment_receipt is None:
+                conn.execute("UPDATE board_posts SET status=? WHERE post_id=?", (status, post_id))
+            else:
+                conn.execute(
+                    "UPDATE board_posts SET status=?, payment_receipt=? WHERE post_id=?",
+                    (status, payment_receipt, post_id),
+                )
+        return self.post(post_id)
+
+    def expire_posts(self, now_iso: str) -> int:
+        with self.connect() as conn:
+            updated = conn.execute(
+                "UPDATE board_posts SET status='expired' WHERE status='active' AND expires_at<=?",
+                (now_iso,),
+            )
+        return updated.rowcount
 
     def survey(self) -> dict:
         venues = self.venues()

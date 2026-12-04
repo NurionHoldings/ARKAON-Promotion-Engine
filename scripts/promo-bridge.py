@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from promotion_engine.core import PolicyError, PublishingError  # noqa: E402
+from promotion_engine.finder import PromotionFinder  # noqa: E402
 from promotion_engine.intake import PromoDesk  # noqa: E402
 HOST = "127.0.0.1"
 PORT = 4184
@@ -21,13 +22,19 @@ TOKEN_PATH = ROOT / "state" / "promo-token.txt"
 MAX_BODY = 48_000_000
 TOKEN = ""
 DESK = PromoDesk(ROOT / "state" / "promo-desk")
+FINDER = PromotionFinder(DESK.store.db)
 
 
-def authorize(origin: str | None, token: str | None, client_host: str) -> str | None:
-    if origin and origin != ALLOWED_ORIGIN:
+def authorize(origin: str | None, token: str | None, client_host: str, path: str = "") -> str | None:
+    allowed = {ALLOWED_ORIGIN}
+    if path.startswith("/finder"):
+        allowed.add(f"http://{HOST}:{PORT}")
+    if origin and origin not in allowed:
         return "origin"
     if not origin and client_host != "127.0.0.1":
         return "origin"
+    if path in {"/finder", "/finder/report"} and client_host == "127.0.0.1":
+        return None
     if not token or token != TOKEN:
         return "token"
     return None
@@ -47,7 +54,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _guard(self) -> bool:
-        reason = authorize(self.headers.get("Origin"), self.headers.get("X-Arkaon-Local-Token"), self.client_address[0])
+        path = urlparse(self.path).path
+        reason = authorize(self.headers.get("Origin"), self.headers.get("X-Arkaon-Local-Token"), self.client_address[0], path)
         if reason == "origin":
             self._send(403, {"error": "origin"})
             return False
@@ -69,10 +77,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
         if not self._guard():
             return
-        path = urlparse(self.path).path
+        if path == "/finder":
+            self._html()
+            return
+        if path == "/finder/report":
+            self._send(200, FINDER.report())
+            return
         parts = [item for item in path.split("/") if item]
+        if len(parts) == 3 and parts[0] == "finder" and parts[1] == "posts":
+            self._post_lookup(parts[2])
+            return
         if len(parts) != 2 or parts[0] != "campaigns":
             self._send(404, {"error": "not found"})
             return
@@ -93,6 +110,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": "invalid json"})
             return
         business = self.headers.get("X-Arkaon-Business") or payload.get("business_id")
+        if path == "/finder/candidates":
+            self._finder_register(payload)
+            return
+        if path == "/finder/posts":
+            self._finder_publish(str(business or ""), payload)
+            return
+        parts = [item for item in path.split("/") if item]
+        if len(parts) == 4 and parts[0] == "finder" and parts[1] == "posts" and parts[3] == "delete":
+            self._finder_delete(str(business or ""), parts[2])
+            return
         if path == "/campaigns":
             payload["business_id"] = business
             self._receive(payload)
@@ -133,6 +160,54 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"error": str(error)})
             return
         self._send(200, body)
+
+    def _finder_register(self, payload: dict) -> None:
+        try:
+            self._send(200, FINDER.register(payload))
+        except (PolicyError, PublishingError, ValueError) as error:
+            self._send(400, {"error": str(error)})
+
+    def _finder_publish(self, business: str, payload: dict) -> None:
+        try:
+            body = FINDER.publish(
+                business,
+                str(payload.get("candidate_id") or ""),
+                str(payload.get("creative_sha") or ""),
+                str(payload.get("title") or ""),
+                str(payload.get("text") or ""),
+                datetime.now(timezone.utc),
+                operator_approved=bool(payload.get("operator_approved")),
+            )
+        except (PolicyError, PublishingError, ValueError) as error:
+            self._send(400, {"error": str(error), "posting_approved": False})
+            return
+        self._send(200, body)
+
+    def _finder_delete(self, business: str, post_id: str) -> None:
+        try:
+            self._send(200, FINDER.delete_post(business, post_id))
+        except PermissionError:
+            self._send(403, {"error": "business isolation"})
+        except (PolicyError, PublishingError, ValueError) as error:
+            self._send(400, {"error": str(error)})
+
+    def _post_lookup(self, post_id: str) -> None:
+        business = self.headers.get("X-Arkaon-Business") or ""
+        try:
+            self._send(200, FINDER.get_post(business, post_id))
+        except PermissionError:
+            self._send(403, {"error": "business isolation"})
+        except PolicyError as error:
+            self._send(404, {"error": str(error)})
+
+    def _html(self) -> None:
+        page = (ROOT / "finder" / "index.html").read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(page)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(page)
 
     def log_message(self, fmt: str, *args) -> None:
         return

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>ARKAON Promotion Finder</title>
+  <style>
+    body { margin: 0; font-family: "Malgun Gothic", sans-serif; background: #f4f1ea; color: #1d1a16; }
+    main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 48px; }
+    h1 { font-size: 28px; margin: 0 0 6px; }
+    p { line-height: 1.5; }
+    .counts { display: flex; gap: 12px; margin: 18px 0; }
+    .counts div { background: white; border: 1px solid #ddd4c6; padding: 12px 16px; min-width: 120px; }
+    strong { display: block; font-size: 24px; }
+    table { width: 100%; border-collapse: collapse; background: white; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #eee; vertical-align: top; }
+    th { background: #231f1b; color: white; font-weight: 600; }
+    .hold { color: #8a4b12; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ARKAON PROMOTION FINDER</h1>
+    <p>게시장소 관리. 이 화면의 후보는 조사 대상이며, 게시 권한이 확인된 목록이 아니다.</p>
+    <div class="counts">
+      <div>조사 목표<strong id="goal">…</strong></div>
+      <div>확인 완료<strong id="confirmed">…</strong></div>
+      <div>게시 가능<strong id="postable">…</strong></div>
+    </div>
+    <p id="note"></p>
+    <table>
+      <thead><tr><th>게시장소</th><th>분류</th><th>상태</th><th>정책 근거</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </main>
+  <script>
+    const label = { hold: "미검증", forbidden: "게시 금지", free_auto: "무료 자동", free_manual: "무료 수동", paid_auto: "유료 자동", paid_manual: "유료 수동" };
+    fetch("/finder/report").then((res) => res.json()).then((data) => {
+      document.getElementById("goal").textContent = data.goal;
+      document.getElementById("confirmed").textContent = data.confirmed;
+      document.getElementById("postable").textContent = data.postable;
+      document.getElementById("note").textContent = data.note;
+      const body = document.getElementById("rows");
+      data.candidates.forEach((row) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = "<td></td><td></td><td></td><td></td>";
+        tr.children[0].textContent = row.name;
+        tr.children[1].textContent = row.fee_type === "paid" ? "유료 후보" : "무료 후보";
+        tr.children[2].textContent = label[row.disposition] || row.disposition;
+        tr.children[2].className = "hold";
+        tr.children[3].textContent = row.policy_url || "정책 출처 없음";
+        body.appendChild(tr);
+      });
+    });
+  </script>
+</body>
+</html>

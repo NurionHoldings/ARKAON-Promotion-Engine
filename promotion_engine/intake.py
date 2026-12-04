@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from promotion_engine.core import Channel, Creative, Engine, FeeType, Ledger, PolicyError, PostMethod, PublishingError
+from promotion_engine.finder import seed_catalog
 from promotion_engine.ledger_db import PromoDatabase
 
 TEST_MARKERS = ("시험", "example.com", "문구를 입력하세요", "미확정")
@@ -47,6 +48,7 @@ class PromoStore:
     def __init__(self, root: Path):
         self.root = root
         self.db = PromoDatabase(root)
+        seed_catalog(self.db)
         if not self.db.venues():
             for row in default_venues():
                 row["policy_source"] = "local-mock" if row["policy_confirmed"] else ""
