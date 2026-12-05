@@ -31,6 +31,16 @@ def _payload(digest, **extra):
     return body
 
 
+def test_a_venue_cannot_be_marked_postable(tmp_path):
+    from promotion_engine.network import _venue
+
+    forced = _venue(venue_id="unchecked", name="미확인", postable=True, account_permission=True)
+    assert forced["postable"] is False
+    assert forced["account_permission"] is False
+    report = PromoNetwork(PromoDatabase(tmp_path)).report()
+    assert report["postable"] == 0
+
+
 def test_precise_survey_is_not_acquisition(tmp_path):
     report = PromoNetwork(PromoDatabase(tmp_path)).report()
     assert report["precise_target"] == PRECISE_TARGET == 20
