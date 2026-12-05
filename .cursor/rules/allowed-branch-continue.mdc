@@ -1,0 +1,14 @@
+---
+description: 허용된 개발 브랜치에서 시험 후 커밋과 푸시를 진행한다
+alwaysApply: true
+---
+
+# 허용 브랜치 진행
+
+현재 브랜치가 이 저장소의 허용 개발 브랜치일 때만 변경을 시험하고, 통과하면 해당 파일만 커밋하고 푸시한다. 운영자의 Keep All 클릭을 기다리지 않는다. 저장은 에디터의 자동 저장을 사용한다.
+
+허용 브랜치는 Foundry `feat/image-quality-guard`, Document Studio `feat/design-quality-v4`, Promotion Engine `feat/promotion-network-v4`뿐이다. 진행 명령은 `scripts/allowed_branch_continue.py`를 사용한다.
+
+시험이 실패하면 방금 바꾼 파일을 고치거나 이전 내용으로 되돌린다. 실패 상태에서는 커밋하거나 푸시하지 않는다.
+
+main 병합, 운영 배포, `--force`, `--no-verify`, 명령 승인 모드 변경, 전체 보안 승인 해제는 하지 않는다. `PRODUCT_IMPLEMENT_HOLD`를 유지한다.
