@@ -259,11 +259,16 @@ def _pid_alive(pid: int) -> bool:
             return False
         return True
     import ctypes
-    handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = kernel.OpenProcess(0x1000, False, pid)
     if not handle:
-        return False
-    ctypes.windll.kernel32.CloseHandle(handle)
-    return True
+        return ctypes.get_last_error() == 5
+    code = wintypes.DWORD()
+    ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+    kernel.CloseHandle(handle)
+    return bool(ok) and code.value == 259
 
 
 def _git_dir(repo: Path) -> Path:
@@ -382,6 +387,28 @@ def _identity(repo: Path) -> tuple[str, str, str]:
     return fetch, push, branch
 
 
+def isolation_facts() -> dict[str, object]:
+    """State the boundary that was actually built. A proxy is not an OS sandbox."""
+    return {
+        "separate_process": True,
+        "minimal_environment": True,
+        "closed_port_proxy": True,
+        "detached_worktree": True,
+        "os_job_object": False,
+        "os_restricted_token": False,
+        "os_firewall": False,
+        "boundary": "process-and-environment",
+    }
+
+
+def _policy_outside(repo: Path, policy_path: Path | None) -> Path:
+    path = (policy_path or policy_path_default()).resolve()
+    root = repo.resolve()
+    if path == root or root in path.parents:
+        raise ContinueError("continue policy must stay outside the repository")
+    return path
+
+
 def policy_path_default() -> Path:
     root = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir())
     return root / "ARKAON" / "continue-policy" / "policy.json"
@@ -470,7 +497,7 @@ def continue_allowed(repo: Path, paths: list[str], message: str, *, push: bool =
         selected_names = {path.as_posix() for path in selected}
         outside = {name: data for name, data in snapshot.items() if name not in selected_names}
         outside_hash = _hashes(outside)
-        profile = load_profile(repository_slug(remote), policy_path)
+        profile = load_profile(repository_slug(remote), _policy_outside(repo, policy_path))
         try:
             completed = _run_isolated(repo, profile, snapshot)
         except subprocess.TimeoutExpired as error:

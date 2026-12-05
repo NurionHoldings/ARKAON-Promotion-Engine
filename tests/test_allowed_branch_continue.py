@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -11,8 +12,10 @@ from scripts.allowed_branch_continue import (
     TEST_TIMEOUT_SECONDS,
     ContinueError,
     _lock_is_stale,
+    _minimal_env,
     _restore,
     allowed_branch,
+    isolation_facts,
     continue_allowed,
     git,
     main,
@@ -258,6 +261,45 @@ class AllowedBranchContinueTests(unittest.TestCase):
         with self.assertRaisesRegex(ContinueError, "identity"):
             self.continue_repo(repo, ["note.txt"], "must not commit")
         self.assertEqual(run(repo, "remote", "get-url", "origin"), FOUNDRY)
+
+    def test_policy_env_and_a_killed_lock_are_bounded(self):
+        facts = isolation_facts()
+        self.assertFalse(facts["os_firewall"])
+        self.assertFalse(facts["os_job_object"])
+        self.assertEqual(facts["boundary"], "process-and-environment")
+        os.environ["ARKAON_SECRET"] = "planted"
+        self.addCleanup(os.environ.pop, "ARKAON_SECRET", None)
+        self.assertNotIn("ARKAON_SECRET", _minimal_env())
+        probed = subprocess.run(
+            [sys.executable, "-c", "import os; print('ARKAON_SECRET' in os.environ)"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=_minimal_env(),
+            check=False,
+        )
+        self.assertEqual(probed.stdout.strip(), "False")
+        directory, repo = make_repo()
+        self.addCleanup(directory.cleanup)
+        inside = write_policy(repo)
+        with self.assertRaisesRegex(ContinueError, "outside the repository"):
+            continue_allowed(repo, ["note.txt"], "must not commit", push=False, policy_path=inside)
+        lock = repo / ".git" / "arkaon-continue.lock"
+        holder = subprocess.Popen(
+            [sys.executable, "-c", "import os,sys,time,pathlib; pathlib.Path(sys.argv[1]).write_bytes(f'{os.getpid()}\\n'.encode()); time.sleep(30)", str(lock)],
+        )
+        self.addCleanup(holder.kill)
+        for _ in range(50):
+            if lock.is_file():
+                break
+            time.sleep(0.05)
+        with self.assertRaisesRegex(ContinueError, "already running"):
+            self.continue_repo(repo, ["note.txt"], "must not commit")
+        holder.kill()
+        holder.wait(timeout=10)
+        with self.assertRaisesRegex(ContinueError, "captured files"):
+            self.continue_repo(repo, ["note.txt"], "must not commit")
+        self.assertFalse(lock.exists())
 
 
 if __name__ == "__main__":
