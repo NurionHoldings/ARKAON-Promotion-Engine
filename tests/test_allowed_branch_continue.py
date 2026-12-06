@@ -235,14 +235,21 @@ class AllowedBranchContinueTests(unittest.TestCase):
         except OSError:
             link = None
         if link is not None:
-            with self.assertRaisesRegex(ContinueError, "symlink"):
-                safe_paths(repo, ["linked.txt"])
+            try:
+                with self.assertRaisesRegex(ContinueError, "symlink"):
+                    safe_paths(repo, ["linked.txt"])
+            finally:
+                link.unlink(missing_ok=True)
         fresh = repo / ".git" / "arkaon-continue.lock"
         fresh.write_text("", encoding="ascii")
         self.assertFalse(_lock_is_stale(fresh))
         os.utime(fresh, (time.time() - 5, time.time() - 5))
         self.assertTrue(_lock_is_stale(fresh))
         fresh.unlink()
+
+    def test_a_widened_policy_is_rejected_in_a_clean_repository(self):
+        directory, repo = make_repo()
+        self.addCleanup(directory.cleanup)
         widened = dict(PROFILES)
         widened["NurionHoldings/ARKAON-Pattern-Foundry"] = ("cmd.exe", "/c", "echo")
         bad = write_policy(Path(self.policy_dir.name), widened)
